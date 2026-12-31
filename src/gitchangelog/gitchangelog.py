@@ -1189,8 +1189,43 @@ class GitRepos(object):
         ## ``git tags --sort -v:refname`` in git version >2.0.
         ## Sorting and reversing with command line is not available on
         ## git version <2.0
-        return sorted([self.commit(tag) for tag in tags if tag != ''],
+        tags = sorted([self.commit(tag) for tag in tags if tag != ''],
                       key=lambda x: int(x.committer_date_timestamp))
+        ordered = []
+        idx = 0
+        while idx < len(tags):
+            ts = int(tags[idx].committer_date_timestamp)
+            end = idx + 1
+            while (end < len(tags) and
+                   int(tags[end].committer_date_timestamp) == ts):
+                end += 1
+            group = tags[idx:end]
+            if len(group) > 1:
+                ## Preserve topological order when multiple tags share the
+                ## same committer timestamp (git tag lists alphabetically).
+                indegree = [0] * len(group)
+                deps = [[] for _ in group]
+                for i, a in enumerate(group):
+                    for j, b in enumerate(group):
+                        if i != j and a.sha1 != b.sha1 and a < b:
+                            deps[i].append(j)
+                            indegree[j] += 1
+                remaining = list(range(len(group)))
+                group_ordered = []
+                while remaining:
+                    for pos, k in enumerate(remaining):
+                        if indegree[k] == 0:
+                            remaining.pop(pos)
+                            break
+                    else:
+                        k = remaining.pop(0)
+                    group_ordered.append(group[k])
+                    for j in deps[k]:
+                        indegree[j] -= 1
+                group = group_ordered
+            ordered.extend(group)
+            idx = end
+        return ordered
 
     def log(self, includes=["HEAD", ], excludes=[], include_merge=True,
             encoding=_preferred_encoding):
